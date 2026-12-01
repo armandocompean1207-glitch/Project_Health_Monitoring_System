@@ -11,13 +11,18 @@ import java.util.Locale
  * BP 0..500 covers the 0..299 cuff range and wider manually transcribed pressure readings;
  * glucose 0..2000 extends beyond common meter ranges (20..600) to allow lab results.
  * Temperature 10..50 Celsius allows extreme/low-body-temperature recordings, not environmental readings.
- * HR/RR caps (500/300) guard magnitude/decimal-entry mistakes; oxygen is a percentage and pain a 0..10 scale.
+ * Respiratory-rate limits guard magnitude mistakes; pain uses a 0..10 scale.
  * These limits describe PHMS input support, not universal physiological limits or device accuracy.
  * Reference: https://www.fda.gov/medical-devices/in-vitro-diagnostics/blood-glucose-monitoring-devices
  */
 object HealthValidation {
+    // Reject retired measurements before a repository can save them.
+    fun retiredVital(name: String): Boolean = name.trim().lowercase(Locale.US) in
+        setOf("heart rate", "oxygen saturation", "spo2", "spo₂", "pulse", "pulse rate", "blood oxygen")
+
     data class Issue(val field: String, val message: String)
     fun vital(name: String, unit: String, value: Double?, secondary: Double?, needsSecondary: Boolean): Issue? {
+        if (retiredVital(name)) return Issue("Measurement", "This measurement is no longer supported.")
         if (value == null || !value.isFinite()) return Issue("Reading", "Enter a finite number.")
         val key = name.lowercase(java.util.Locale.US)
         if (needsSecondary && (secondary == null || !secondary.isFinite()))
@@ -28,8 +33,6 @@ object HealthValidation {
         val expectedUnit = when {
             key.contains("pressure") -> "mmHg"
             key.contains("glucose") || key.contains("cholesterol") -> "mg/dL"
-            key.contains("heart") || key.contains("pulse") -> "bpm"
-            key.contains("oxygen") -> "%"
             else -> null
         }
         if (expectedUnit != null && unit != expectedUnit)
@@ -47,9 +50,7 @@ object HealthValidation {
                 val c = if (unit.contains("F", true)) (value - 32) * 5 / 9 else value
                 if (c !in 10.0..50.0) Issue("Temperature", "Check the temperature and selected unit.") else null
             }
-            key.contains("oxygen") -> range("Oxygen saturation", value, 0.0, 100.0, "%")
             key.contains("respiratory") -> range("Respiratory rate", value, 1.0, 300.0, "breaths/min")
-            key.contains("heart") || key.contains("pulse") -> range("Heart rate", value, 1.0, 500.0, "bpm")
             key.contains("glucose") -> range("Glucose", value, 0.1, 2000.0, unit)
             key.contains("cholesterol") -> range("Cholesterol", value, 0.1, 3000.0, unit)
             value < 0 -> Issue("Reading", "Enter a non-negative reading.")

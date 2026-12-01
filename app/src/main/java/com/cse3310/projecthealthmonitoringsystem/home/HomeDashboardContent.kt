@@ -1,3 +1,5 @@
+// Displaying the Home dashboard and its components
+
 package com.cse3310.projecthealthmonitoringsystem.home
 
 import androidx.compose.foundation.BorderStroke
@@ -5,38 +7,37 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Air
 import androidx.compose.material.icons.automirrored.outlined.Assignment
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.cse3310.projecthealthmonitoringsystem.ui.components.*
-import com.cse3310.projecthealthmonitoringsystem.ui.components.PhmsTextButton as TextButton
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
-
 internal fun homeGreeting(hour: Int) = when (hour) {
     in 0..11 -> "Good morning"
     in 12..16 -> "Good afternoon"
     else -> "Good evening"
 }
 
-/** One scrolling Home dashboard, backed by the existing account-scoped summary. */
 @Composable
 fun HomeDashboardScreen(username: String, onUpdateProfileClick: () -> Unit, onMedicationClick: () -> Unit,
     onVitalsClick: () -> Unit, onAppointmentsClick: () -> Unit, onAlertsClick: () -> Unit,
@@ -48,8 +49,8 @@ fun HomeDashboardScreen(username: String, onUpdateProfileClick: () -> Unit, onMe
     onAlertDetails: (Long) -> Unit = { onAlertsClick() },
     onAcknowledgeAlert: (Long) -> Unit = {},
     onNotifyAlert: (Long) -> Unit = { onAlertsClick() }) {
-    val scheme = MaterialTheme.colorScheme.copy(primary = HomePalette.Yellow, onPrimary = HomePalette.White,
-        primaryContainer = HomePalette.Yellow, onPrimaryContainer = HomePalette.White,
+    val scheme = MaterialTheme.colorScheme.copy(primary = HomePalette.Accent, onPrimary = HomePalette.White,
+        primaryContainer = HomePalette.Accent, onPrimaryContainer = HomePalette.White,
         background = HomePalette.Background, onBackground = HomePalette.Ink,
         surface = HomePalette.White, onSurface = HomePalette.Ink, onSurfaceVariant = HomePalette.Ink)
     MaterialTheme(colorScheme = scheme) {
@@ -60,7 +61,7 @@ fun HomeDashboardScreen(username: String, onUpdateProfileClick: () -> Unit, onMe
                     .padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Surface(color = HomePalette.Yellow, contentColor = HomePalette.White, shape = CircleShape, modifier = Modifier.size(48.dp)) {
+                        Surface(color = HomePalette.Accent, contentColor = HomePalette.White, shape = CircleShape, modifier = Modifier.size(48.dp)) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(androidx.compose.ui.res.painterResource(com.cse3310.projecthealthmonitoringsystem.R.drawable.ic_phms_brandshield),
                                     null, Modifier.size(24.dp), tint = HomePalette.White)
@@ -70,7 +71,7 @@ fun HomeDashboardScreen(username: String, onUpdateProfileClick: () -> Unit, onMe
                             modifier = Modifier.padding(start = 12.dp).weight(1f))
                         IconButton(onClick = onAlertsClick) { Icon(PhmsIcons.Alerts, "Notifications", Modifier.size(24.dp)) }
                         IconButton(onClick = onMoreClick) { Icon(PhmsIcons.DataMaintenance, "Settings", Modifier.size(24.dp)) }
-                        Surface(onClick = onUpdateProfileClick, shape = CircleShape, color = HomePalette.Yellow,
+                        Surface(onClick = onUpdateProfileClick, shape = CircleShape, color = HomePalette.Accent,
                             modifier = Modifier.size(48.dp)) {
                             Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.PersonOutline, "Your profile", Modifier.size(24.dp)) }
                         }
@@ -78,13 +79,13 @@ fun HomeDashboardScreen(username: String, onUpdateProfileClick: () -> Unit, onMe
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val firstName = username.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
                         val hour = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.HOUR_OF_DAY)
-                        Text(homeGreeting(hour) + firstName.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty(),
+                        Text(if (firstName.isBlank()) homeGreeting(hour) else "${homeGreeting(hour)}, $firstName",
                             style = MaterialTheme.typography.headlineLarge)
                         Text(SimpleDateFormat("MM/dd/yyyy", java.util.Locale.US).format(Date(now)),
                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
                     }
                     Spacer(Modifier.height(4.dp))
-                    HomeCard() {
+                    HomeCard {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 HomeIcon(PhmsIcons.Alerts)
@@ -121,7 +122,7 @@ fun HomeDashboardScreen(username: String, onUpdateProfileClick: () -> Unit, onMe
                             }
                         }
                     }
-                    HomeCard() {
+                    HomeCard {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 HomeIcon(PhmsIcons.Appointments)
@@ -134,7 +135,7 @@ fun HomeDashboardScreen(username: String, onUpdateProfileClick: () -> Unit, onMe
                             HomeCareAction(if (summary.nextAppointment == null) "Add appointment" else "View appointment", onAppointmentsClick)
                         }
                     }
-                    HomeCard() {
+                    HomeCard {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             val med = summary.medication
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -161,19 +162,19 @@ fun HomeDashboardScreen(username: String, onUpdateProfileClick: () -> Unit, onMe
                     }
                     val readings = listOf(
                         Triple("Blood pressure", summary.bloodPressure, PhmsIcons.BloodPressure),
-                        Triple("Heart rate", summary.heartRate, Icons.Outlined.MonitorHeart),
                         Triple("Blood glucose", summary.glucose, PhmsIcons.Glucose),
-                        Triple("Blood oxygen", summary.oxygen, Icons.Outlined.Air))
+                        Triple("Cholesterol", summary.cholesterol, Icons.Outlined.Science),
+                        Triple("Body temperature", summary.temperature, Icons.Outlined.Thermostat))
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        readings.chunked(if (twoColumns) 2 else 1).forEach { row ->
+                        for (row in readings.chunked(if (twoColumns) 2 else 1)) {
                             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                row.forEach { (title, reading, icon) ->
+                                for ((title, reading, icon) in row) {
                                     HomeVitalCard(title, reading, icon, onVitalsClick, Modifier.weight(1f).fillMaxHeight(), onAlert = onAlertsClick)
                                 }
                             }
                         }
                     }
-                    TextButton(onClick = onVitalsClick, contentPadding = PaddingValues(horizontal = 4.dp),
+                    PhmsTextButton(onClick = onVitalsClick, contentPadding = PaddingValues(horizontal = 4.dp),
                         modifier = Modifier.heightIn(min = 48.dp)) { HomeSectionTitle("Add readings") }
                     HomeJournalCard("Weight history", "Your recorded weight over time", summary.latestWeight,
                         PhmsIcons.Weight, "Add weight", onWeightClick) {
@@ -195,9 +196,9 @@ fun HomeDashboardScreen(username: String, onUpdateProfileClick: () -> Unit, onMe
                         Triple("Search", PhmsIcons.Search, onSearchClick),
                         Triple("Medical forms", Icons.AutoMirrored.Outlined.Assignment, onMedicalFormsClick))
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        actions.chunked(if (twoColumns) 2 else 1).forEach { row ->
+                        for (row in actions.chunked(if (twoColumns) 2 else 1)) {
                             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                row.forEach { (title, icon, action) ->
+                                for ((title, icon, action) in row) {
                                     HomeCard(Modifier.weight(1f).fillMaxHeight(), onClick = action) {
                                         Row(Modifier.heightIn(min = 88.dp).padding(12.dp), verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -234,5 +235,111 @@ private fun WeightTrend(values: List<Float>) {
         positions.forEach { drawCircle(color, 3.dp.toPx(), it) }
         drawCircle(edge, 5.dp.toPx(), positions.last())
         drawCircle(color, 3.dp.toPx(), positions.last())
+    }
+}
+
+internal object HomePalette {
+    val Background = Color(0xFFF8FAFC)
+    val Accent = Color(0xFF065F46)
+    val Ink = Color(0xFF0F172A)
+    val Border = Color(0xFFE7E2DF)
+    val White = Color.White
+}
+
+@Composable
+internal fun HomeCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit) {
+    val colors = CardDefaults.outlinedCardColors(containerColor = Color.White,
+        contentColor = HomePalette.Ink)
+    val border = BorderStroke(1.dp, HomePalette.Border)
+    if (onClick == null) OutlinedCard(modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
+        colors = colors, border = border, content = content)
+    else OutlinedCard(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
+        colors = colors, border = border, content = content)
+}
+
+@Composable
+internal fun HomeIcon(icon: ImageVector, size: Int = 48) {
+    Surface(color = HomePalette.Accent, contentColor = HomePalette.White, shape = CircleShape, modifier = Modifier.size(size.dp)) {
+        Box(contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(24.dp)) }
+    }
+}
+
+@Composable
+internal fun HomeCardTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 27.sp,
+        fontWeight = FontWeight.Bold), modifier = modifier)
+}
+
+@Composable
+internal fun HomeSectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), modifier = modifier)
+}
+
+@Composable
+internal fun HomeTextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TextButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = HomePalette.Ink)) {
+        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp))
+    }
+}
+
+@Composable
+internal fun HomeCareAction(text: String, onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Button(onClick = onClick, modifier = Modifier.widthIn(max = 240.dp).fillMaxWidth().heightIn(min = 48.dp),
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(containerColor = HomePalette.Accent, contentColor = HomePalette.White),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)) {
+            Text(text, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+@Composable
+internal fun HomeVitalCard(title: String, reading: HomeVitalRecord?, icon: ImageVector, onClick: () -> Unit,
+    modifier: Modifier = Modifier, onAlert: () -> Unit = onClick) {
+    HomeCard(modifier, onClick = onClick) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            HomeIcon(icon)
+            Text(title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp))
+            Text(reading?.displayValue ?: "—", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                color = if (reading?.isAbnormal == true) MaterialTheme.colorScheme.error else HomePalette.Ink)
+            reading?.let {
+                Text(it.unit, style = MaterialTheme.typography.bodyMedium)
+                Text(it.recordedAt, style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.weight(1f))
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (reading?.hasActiveAlert == true) {
+                    PhmsOutlinedButton(onClick = onAlert, modifier = Modifier.fillMaxWidth()) {
+                        Text("View alert", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false)
+                    }
+                }
+                PhmsOutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+                    Text("Add reading", maxLines = 1, softWrap = false)
+                }
+            }
+
+        }
+    }
+}
+
+@Composable
+internal fun HomeJournalCard(title: String, description: String, value: String?, icon: ImageVector,
+    action: String, onClick: () -> Unit, details: @Composable ColumnScope.() -> Unit) {
+    HomeCard(onClick = onClick) {
+        Column(Modifier.fillMaxWidth().heightIn(min = 144.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                HomeIcon(icon)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    HomeCardTitle(title)
+                    Box(Modifier.heightIn(min = 24.dp)) { Text(description, style = MaterialTheme.typography.bodyLarge) }
+                }
+                Text(value ?: "—", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.widthIn(max = 112.dp))
+            }
+            details()
+            HomeTextAction(action, onClick, Modifier.padding(start = 12.dp))
+        }
     }
 }

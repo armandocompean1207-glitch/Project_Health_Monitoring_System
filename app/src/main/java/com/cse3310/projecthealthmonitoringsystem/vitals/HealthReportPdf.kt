@@ -1,3 +1,5 @@
+// Create and print PDF health reports.
+
 package com.cse3310.projecthealthmonitoringsystem.vitals
 
 import android.content.Context
@@ -21,104 +23,116 @@ internal data class HealthReportSnapshot(
 internal fun healthReportSnapshot(owner: String, name: String, window: ReadingWindow,
     types: List<VitalTypeOption>, readings: List<VitalReadingItem>, now: Long,
     vaccinations: List<com.cse3310.projecthealthmonitoringsystem.data.entity.Vaccination> = emptyList(),
-    includeVaccinations: Boolean = false): HealthReportSnapshot =
-    HealthReportSnapshot(owner, name.ifBlank { "Name not provided" }, now, window,
-        types.filter { supportedVital(it.name) }.toList(),
-        readings.filter { supportedVital(it.typeName) && window.contains(it) }
-            .sortedWith(compareByDescending<VitalReadingItem> { it.timestamp }.thenByDescending { it.readingId }).toList(),
-        includeVaccinations,
-        if (!includeVaccinations) emptyList() else vaccinations.filter { record ->
-            val dates = com.cse3310.projecthealthmonitoringsystem.data.repository.VaccinationDates
-            record.userId == owner && dates.parse(record.receivedDate) != null &&
-                (window.start == Long.MIN_VALUE || record.receivedDate >= dates.iso(window.start)) &&
-                record.receivedDate <= dates.iso(minOf(window.end, now))
-        }.sortedWith(compareByDescending<com.cse3310.projecthealthmonitoringsystem.data.entity.Vaccination> { it.receivedDate }
-            .thenByDescending { it.vaccinationId }).toList())
+    includeVaccinations: Boolean = false): HealthReportSnapshot {
+    val selectedTypes = types.filter { supportedVital(it.name) }
+    val selectedReadings = readings.filter { item ->
+        selectedTypes.any { it.name == item.typeName } && window.contains(item)
+    }
+        .sortedWith(compareByDescending<VitalReadingItem> { it.timestamp }.thenByDescending { it.readingId })
+    val selectedVaccinations = mutableListOf<com.cse3310.projecthealthmonitoringsystem.data.entity.Vaccination>()
+    val dates = com.cse3310.projecthealthmonitoringsystem.data.repository.VaccinationDates
+    // Include only curr user's vaccinations inside the reporting period
+    if (includeVaccinations) {
+        for (record in vaccinations) {
+            if (record.userId != owner || dates.parse(record.receivedDate) == null) continue
+            if (window.start != Long.MIN_VALUE && record.receivedDate < dates.iso(window.start)) continue
+            if (record.receivedDate > dates.iso(minOf(window.end, now))) continue
+            selectedVaccinations.add(record)
+        }
+        selectedVaccinations.sortWith(
+            compareByDescending<com.cse3310.projecthealthmonitoringsystem.data.entity.Vaccination> { it.receivedDate }
+                .thenByDescending { it.vaccinationId })
+    }
+    return HealthReportSnapshot(owner, name.ifBlank { "Name not provided" }, now, window,
+        selectedTypes, selectedReadings, includeVaccinations, selectedVaccinations)
+}
 
-/** An account-scoped, immutable export. Display units are supplied by the existing Vitals route. */
+// Display units come from the Vital Signs screen.
 internal fun writeHealthReport(context: Context, report: HealthReportSnapshot): File {
     val directory = File(context.cacheDir, "health_reports").apply { mkdirs() }
-    val file = File(directory, "PHMS-health-report-${java.util.UUID.randomUUID()}.pdf")
+    val file = File(directory, "PHMS_health_report-${java.util.UUID.randomUUID()}.pdf")
     val document = PdfDocument()
     val ink = Color.rgb(15, 23, 42)
-    val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; textSize = 11f; typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; textSize = 11f; typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
     var pageNumber = 0
     var page: PdfDocument.Page? = null
-    var y = 0f
-    fun finish() {
-        page?.let {
-            it.canvas.drawText("PHMS · Patient-recorded information · Page $pageNumber", 36f, 816f, text)
-            document.finishPage(it)
+    var cursorY = 0f
+    fun finishPage() {
+        val currentPage = page
+        if (currentPage != null) {
+            currentPage.canvas.drawText("PHMS - Patient recorded information - Page $pageNumber", 36f, 816f, textPaint)
+            document.finishPage(currentPage)
         }
         page = null
     }
-    fun next() {
-        finish()
+    fun startNewPage() {
+        finishPage()
         pageNumber++
         page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
         page!!.canvas.drawColor(Color.WHITE)
         page!!.canvas.drawRect(36f, 24f, 559f, 28f, Paint().apply { color = Color.rgb(6, 95, 70) })
-        page!!.canvas.drawText("PHMS · My Health Report", 36f, 48f, text)
-        y = 72f
+        page!!.canvas.drawText("PHMS - My Health Report", 36f, 48f, textPaint)
+        cursorY = 72f
     }
-    fun room(height: Float) { if (page == null || y + height > 790f) next() }
-    fun line(value: String, heading: Boolean = false) {
-        text.textSize = if (heading) 15f else 11f
-        text.typeface = Typeface.create("sans-serif", if (heading) Typeface.BOLD else Typeface.NORMAL)
-        value.split('\n').forEach { paragraph ->
+    fun ensureSpace(height: Float) { if (page == null || cursorY + height > 790f) startNewPage() }
+    fun writeLine(value: String, heading: Boolean = false) {
+        textPaint.textSize = if (heading) 15f else 11f
+        textPaint.typeface = Typeface.create("sans-serif", if (heading) Typeface.BOLD else Typeface.NORMAL)
+        for (paragraph in value.split('\n')) {
             var remaining = paragraph
             do {
-                room(if (heading) 23f else 17f)
-                val count = if (remaining.isEmpty()) 0 else text.breakText(remaining, true, 523f, null).coerceAtLeast(1)
-                page!!.canvas.drawText(remaining.take(count), 36f, y, text)
-                y += if (heading) 23f else 17f
+                ensureSpace(if (heading) 23f else 17f)
+                val count = if (remaining.isEmpty()) 0 else textPaint.breakText(remaining, true, 523f, null).coerceAtLeast(1)
+                page!!.canvas.drawText(remaining.take(count), 36f, cursorY, textPaint)
+                cursorY += if (heading) 23f else 17f
                 remaining = remaining.drop(count)
             } while (remaining.isNotEmpty())
         }
-        text.textSize = 11f
-        text.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        textPaint.textSize = 11f
+        textPaint.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     }
     try {
-        next()
-        val date = SimpleDateFormat("MM/dd/yyyy · h:mm a", Locale.US)
-        line("Patient: ${report.patientName}", true)
-        line("Generated: ${date.format(Date(report.generatedAt))}")
-        line("Reporting period: ${report.window.label}")
-        line("Patient-recorded health information. Not a medical diagnosis.")
-        line("Abnormal indicators reflect existing saved records, not a new clinical assessment.")
-        report.types.forEach { type ->
-            y += 12
-            room(80f)
-            line(type.name, true)
+        startNewPage()
+        val dateFormatter = SimpleDateFormat("MM/dd/yyyy · h:mm a", Locale.US)
+        writeLine("Patient: ${report.patientName}", true)
+        writeLine("Generated: ${dateFormatter.format(Date(report.generatedAt))}")
+        writeLine("Reporting period: ${report.window.label}")
+        writeLine("Patient recorded health information.")
+        writeLine("Abnormal indicators reflect existing saved records, not a new assessment.")
+        for (type in report.types) {
+            cursorY += 12
+            ensureSpace(80f)
+            writeLine(type.name, true)
             val records = report.readings.filter { it.typeName == type.name }
-            if (records.isEmpty()) line("No recorded readings in this period.")
+            if (records.isEmpty()) writeLine("No recorded readings in this period.")
             else {
-                line("Latest in reporting period: ${readingText(records.first())}")
-                line(records.first().recordedAt)
+                writeLine("Latest in reporting period: ${readingText(records.first())}")
+                writeLine(records.first().recordedAt)
                 val points = records.asReversed().filter { chartValue(it)?.isFinite() == true }
                 if (points.size >= 2) {
-                    room(170f)
-                    drawReportChart(page!!.canvas, points, type, y, text)
-                    y += 166f
+                    ensureSpace(170f)
+                    drawReportChart(page!!.canvas, points, type, cursorY, textPaint)
+                    cursorY += 166f
                 }
-                line("Measurement history", true)
-                records.forEach { item ->
-                    line("${readingText(item)} · ${item.recordedAt}${if (item.isAbnormal) " · ABNORMAL" else ""}")
-                    item.contextLabel?.let { line("Context: $it") }
+                writeLine("Measurement history", true)
+                for (item in records) {
+                    writeLine("${readingText(item)} · ${item.recordedAt}${if (item.isAbnormal) " · ABNORMAL" else ""}")
+                    item.contextLabel?.let { writeLine("Context: $it") }
+                    if (item.notes.isNotBlank()) writeLine("Notes: ${item.notes}")
                 }
             }
         }
         if (report.includeVaccinations) {
-            y += 12
-            line("Vaccinations", true)
-            if (report.vaccinations.isEmpty()) line("No vaccination records in this reporting period.")
-            report.vaccinations.forEach { record ->
-                room(70f)
-                vaccinationReportLines(record).forEach { line(it) }
-                y += 8
+            cursorY += 12
+            writeLine("Vaccinations", true)
+            if (report.vaccinations.isEmpty()) writeLine("No vaccination records in this reporting period.")
+            for (record in report.vaccinations) {
+                ensureSpace(70f)
+                vaccinationReportLines(record).forEach { writeLine(it) }
+                cursorY += 8
             }
         }
-        finish()
+        finishPage()
         file.outputStream().use { document.writeTo(it) }
         return file
     } catch (failure: Throwable) {
@@ -135,8 +149,10 @@ private fun drawReportChart(canvas: Canvas, points: List<VitalReadingItem>, type
     val left = 83f
     val width = 464f
     val height = 104f
-    fun point(item: VitalReadingItem, value: Double): PointF =
-        chartPosition(item, value, scale, width, height, 5f).let { PointF(left + it.first, top + it.second) }
+    fun point(item: VitalReadingItem, value: Double): PointF {
+        val position = chartPosition(item, value, scale, width, height, 5f)
+        return PointF(left + position.first, top + position.second)
+    }
     for (i in 0..4) {
         val yy = top + 5 + i * (height - 10) / 4
         paint.color = Color.rgb(235, 238, 241)
@@ -144,26 +160,21 @@ private fun drawReportChart(canvas: Canvas, points: List<VitalReadingItem>, type
         canvas.drawText(java.math.BigDecimal.valueOf(scale.high - i * (scale.high - scale.low) / 4)
             .setScale(1, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString(), 36f, yy + 4, label)
     }
-    if (type.name.contains("heart", true)) {
-        points.groupBy { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(it.timestamp)) }.values.forEach { day ->
-            val low = point(day.first(), day.minOf { chartValue(it)!! })
-            val high = point(day.first(), day.maxOf { chartValue(it)!! })
-            paint.color = primary.toArgb(); paint.strokeWidth = 5f
-            if (low.y == high.y) canvas.drawCircle(low.x, low.y, 2.5f, paint)
-            else canvas.drawLine(low.x, low.y, high.x, high.y, paint)
-        }
-    } else {
-        listOf(false, true).forEach { second ->
-            if (!second || type.secondValueLabel != null) {
-                val series = points.mapNotNull { item -> chartValue(item, second)?.takeIf(Double::isFinite)?.let { point(item, it) } }
-                paint.color = (if (second) secondary else primary).toArgb()
-                if (!type.name.contains("glucose", true)) series.zipWithNext().forEach { (a, b) ->
-                    canvas.drawLine(a.x, a.y, b.x, b.y, paint)
-                }
-                series.forEach { canvas.drawCircle(it.x, it.y, 2.5f, paint) }
+    for (second in listOf(false, true)) {
+        if (!second || type.secondValueLabel != null) {
+            val series = mutableListOf<PointF>()
+            for (item in points) {
+                val value = chartValue(item, second)
+                if (value != null && value.isFinite()) series.add(point(item, value))
             }
+            paint.color = (if (second) secondary else primary).toArgb()
+            if (!type.name.contains("glucose", true)) series.zipWithNext().forEach { (a, b) ->
+                canvas.drawLine(a.x, a.y, b.x, b.y, paint)
+            }
+            series.forEach { canvas.drawCircle(it.x, it.y, 2.5f, paint) }
         }
     }
+
     val date = SimpleDateFormat("MM/dd/yyyy", Locale.US)
     canvas.drawText(date.format(Date(points.first().timestamp)), left, top + 126f, label)
     val end = date.format(Date(points.last().timestamp))
@@ -174,17 +185,14 @@ private fun drawReportChart(canvas: Canvas, points: List<VitalReadingItem>, type
 
 internal fun vaccinationReportLines(record: com.cse3310.projecthealthmonitoringsystem.data.entity.Vaccination): List<String> {
     val dates = com.cse3310.projecthealthmonitoringsystem.data.repository.VaccinationDates
-    return listOfNotNull(
-        record.name,
-        "Received: ${dates.label(record.receivedDate)}",
-        record.doseNumber?.let { "Dose: $it" },
-        record.providerOrPharmacy.takeIf { it.isNotBlank() }?.let { "Provider or pharmacy: $it" },
-        record.location.takeIf { it.isNotBlank() }?.let { "Location: $it" },
-        record.nextDoseDate?.let { "User-entered next dose date: ${dates.label(it)}" },
-        record.notes.takeIf { it.isNotBlank() }?.let { "Notes: $it" }
-    )
+    val lines = mutableListOf(record.name, "Received: ${dates.label(record.receivedDate)}")
+    if (record.doseNumber != null) lines.add("Dose: ${record.doseNumber}")
+    if (record.providerOrPharmacy.isNotBlank()) lines.add("Provider or pharmacy: ${record.providerOrPharmacy}")
+    if (record.location.isNotBlank()) lines.add("Location: ${record.location}")
+    if (record.nextDoseDate != null) lines.add("User entered next dose date: ${dates.label(record.nextDoseDate)}")
+    if (record.notes.isNotBlank()) lines.add("Notes: ${record.notes}")
+    return lines
 }
-
 internal class HealthReportPrintAdapter(private val file: File, private val authorized: () -> Boolean) : PrintDocumentAdapter() {
     override fun onLayout(oldAttributes: PrintAttributes?, newAttributes: PrintAttributes?,
         cancellationSignal: CancellationSignal?, callback: LayoutResultCallback, extras: android.os.Bundle?) {

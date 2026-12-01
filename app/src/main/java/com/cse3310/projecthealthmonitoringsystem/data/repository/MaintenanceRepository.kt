@@ -149,6 +149,7 @@ class MaintenanceRepository(
 
     private fun validateType(type: VitalType) {
         val v = com.cse3310.projecthealthmonitoringsystem.validation.HealthValidation
+        require(!v.retiredVital(type.name)) { "This measurement is no longer supported." }
         v.name(type.name, "Measurement name")?.let { throw IllegalArgumentException(it) }
         // Empty units are valid for dimensionless measurements; symbols such as % are also valid.
         require(type.unit.length <= 40 && type.unit.none { it.isISOControl() }) { "Enter a readable measurement unit." }

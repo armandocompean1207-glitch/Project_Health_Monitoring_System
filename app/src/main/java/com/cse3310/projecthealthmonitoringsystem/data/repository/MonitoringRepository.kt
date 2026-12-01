@@ -146,6 +146,7 @@ class MonitoringRepository(
     /** Source-linked and idempotent, including concurrent retries inside the Room transaction. */
     suspend fun raiseAbnormalVitalAlert(userId: String, vitalId: Long): Long = tx.run {
         val source = requireNotNull(alertDao.vitalAlertSource(userId, vitalId)) { "Reading is unavailable." }
+        require(!com.cse3310.projecthealthmonitoringsystem.validation.HealthValidation.retiredVital(source.typeName)) { "This measurement is no longer supported." }
         require(source.isAbnormal) { "This reading does not need an alert." }
         val existing = alertDao.alertForVital(userId, vitalId)
         val message = source.messageFromReading()

@@ -54,7 +54,6 @@ private fun vitalAlertGuidance(source: VitalSignWithType): String {
     val name = source.typeName.lowercase(Locale.US)
     // Reuse the established safety thresholds; temperature guidance avoids a second display unit.
     // AHA: https://www.heart.org/en/health-topics/high-blood-pressure/understanding-blood-pressure-readings/monitoring-your-blood-pressure-at-home
-    // NIH: https://medlineplus.gov/lab-tests/pulse-oximetry/
     // CDC: https://www.cdc.gov/diabetes/treatment/treatment-low-blood-sugar-hypoglycemia.html
     val urgent = VitalAssessment.urgentAdvice(source.typeName, source.unit, v.value, v.secondaryValue)
     if (urgent != null) return if (name.contains("temperature") &&
@@ -71,9 +70,6 @@ private fun vitalAlertGuidance(source: VitalSignWithType): String {
         }
         name.contains("temperature") -> "Recheck with your thermometer. Contact your clinician if this persists or you feel unwell."
         name.contains("cholesterol") -> "Review this result with your clinician and follow your cholesterol care plan."
-        name.contains("heart") || name.contains("pulse") ->
-            "Rest and recheck your pulse. Seek emergency medical care immediately for chest pain, fainting or trouble breathing."
-        name.contains("oxygen") -> "Recheck with a steady hand. Contact your clinician if your oxygen reading stays below your target."
         name.contains("respiratory") -> "Recheck your breathing rate at rest. Seek emergency medical care immediately for severe trouble breathing."
         name.contains("pain") -> "Follow your pain care plan. Seek urgent help for sudden severe pain or chest pain."
         else -> "Recheck this reading and contact your clinician if it stays outside your target."
