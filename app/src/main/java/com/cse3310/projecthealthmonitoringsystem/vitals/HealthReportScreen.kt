@@ -1,13 +1,18 @@
+// Health reports and Android save, email and print actions.
+
 package com.cse3310.projecthealthmonitoringsystem.vitals
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
 import android.print.PrintManager
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -30,7 +35,7 @@ internal fun HealthReportScreen(patientName: String, types: List<VitalTypeOption
     val vaccinations by remember(owner) { context.phms().vaccinationRepository.observe(owner) }.collectAsState(initial = null as List<com.cse3310.projecthealthmonitoringsystem.data.entity.Vaccination>?)
     var includeVaccinations by remember(owner) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    var period by remember(owner) { mutableStateOf(ReadingPeriod.MONTH) }
+    var period by remember(owner) { mutableStateOf(ReadingPeriod.ALL) }
     var from by remember(owner) { mutableLongStateOf(dayBoundary(System.currentTimeMillis() - 29 * 86_400_000L)) }
     var to by remember(owner) { mutableLongStateOf(dayBoundary(System.currentTimeMillis(), true)) }
     var preview by remember(owner) { mutableStateOf<HealthReportSnapshot?>(null) }
@@ -38,6 +43,10 @@ internal fun HealthReportScreen(patientName: String, types: List<VitalTypeOption
     var rangeValid by remember(owner) { mutableStateOf(true) }
     var error by remember(owner) { mutableStateOf<String?>(null) }
     var confirmation by remember(owner) { mutableStateOf<String?>(null) }
+    var recipient by rememberSaveable(owner) { mutableStateOf("") }
+    var emailOpened by remember(owner) { mutableStateOf(false) }
+    var lastAction by remember(owner) { mutableStateOf<String?>(null) }
+    val validEmail = recipient.trim().length <= 254 && android.util.Patterns.EMAIL_ADDRESS.matcher(recipient.trim()).matches()
     var download by remember(owner) { mutableStateOf<Pair<HealthReportSnapshot, File>?>(null) }
     fun authorized() = CurrentUser.userId == owner && AccountSession.reminderUser(context) == owner
     val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
@@ -59,9 +68,21 @@ internal fun HealthReportScreen(patientName: String, types: List<VitalTypeOption
             } finally { busy = false }
         }
     }
+    // Build the PDF off the main thread, then open the selected Android action.
     fun export(action: String) {
         val report = preview ?: return
         if (busy) return
+        if (report.readings.isEmpty()) {
+            error = "There are no readings in this report."
+            return
+        }
+        if (action == "Share" && !validEmail) {
+            error = "Enter a valid recipient email address."
+            return
+        }
+        val email = recipient.trim()
+        lastAction = action
+        emailOpened = false
         busy = true
         error = null
         scope.launch {
@@ -76,15 +97,18 @@ internal fun HealthReportScreen(patientName: String, types: List<VitalTypeOption
                     }
                     "Share" -> {
                         val uri = FileProvider.getUriForFile(context, context.packageName + ".healthreports", file)
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "application/pdf"
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            clipData = ClipData.newRawUri("PHMS health report", uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
+                        val intent = Intent(Intent.ACTION_SEND)
+                        intent.type = "application/pdf"
+                        intent.putExtra(Intent.EXTRA_STREAM, uri)
+                        intent.putExtra(Intent.EXTRA_EMAIL, arrayOf(email))
+                        intent.putExtra(Intent.EXTRA_SUBJECT, "PHMS health report")
+                        intent.selector = Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", email, null))
+                        intent.clipData = ClipData.newRawUri("PHMS health report", uri)
+                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         check(AccountSession.whileActive(context, owner) {
-                            context.startActivity(Intent.createChooser(intent, "Share health report"))
+                            context.startActivity(intent)
                         }) { "Please sign in again." }
+                        emailOpened = true
                     }
                     "Print" -> {
                         val manager = context.getSystemService(android.content.Context.PRINT_SERVICE) as PrintManager
@@ -94,19 +118,28 @@ internal fun HealthReportScreen(patientName: String, types: List<VitalTypeOption
                     }
                 }
             } catch (cancelled: CancellationException) { throw cancelled
+            } catch (_: ActivityNotFoundException) {
+                error = "No app is available for this action. For email, configure an email app, then retry."
             } catch (failure: Exception) { error = failure.message ?: "Couldn't prepare the report."
             } finally { busy = false }
         }
     }
     PhmsPage {
         PhmsScreenHeader("My Health Report", icon = PhmsIcons.Vitals, onBack = onBack)
-        Text("Patient-recorded health information, not a medical diagnosis.", style = MaterialTheme.typography.bodyMedium)
-        ReadingRangeSelector(period, from, to, onValidityChange = { rangeValid = it; if (!it) preview = null }) { p, f, t ->
-            if (!busy) { period = p; from = f; to = t; preview = null; error = null }
+        Text("Patient recorded health information.", style = MaterialTheme.typography.bodyMedium)
+        ReadingRangeSelector(period, from, to, onValidityChange = { rangeValid = it; if (!it) preview = null }) { selectedPeriod, startDate, endDate ->
+            if (!busy) {
+                period = selectedPeriod
+                from = startDate
+                to = endDate
+                preview = null
+                error = null
+            }
         }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Checkbox(checked = includeVaccinations, enabled = !busy, onCheckedChange = {
-                includeVaccinations = it; preview = null
+                includeVaccinations = it
+                preview = null
             })
             Text("Include vaccination records", Modifier.weight(1f))
         }
@@ -118,18 +151,32 @@ internal fun HealthReportScreen(patientName: String, types: List<VitalTypeOption
                     types, readings, now, vaccinations.orEmpty(), includeVaccinations)
                 error = null
             }) { Text(if (preview == null) "Preview report" else "Refresh preview") }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (error != null) {
+            Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+            if (lastAction == "Share") PhmsOutlinedButton(enabled = !busy && validEmail,
+                onClick = { confirmation = "Share" }) { Text("Retry email") }
+        }
+        if (emailOpened) Text("Email app opened. Complete sending there. PHMS cannot verify whether the email was sent or delivered.")
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        preview?.let { report ->
+        val report = preview
+        if (report != null) {
             Text("Report preview", style = MaterialTheme.typography.titleLarge)
             Text(report.patientName, style = MaterialTheme.typography.titleMedium)
             Text("Generated ${com.cse3310.projecthealthmonitoringsystem.monitoring.alertDate(report.generatedAt)}")
             Text(report.window.label)
             Text("${report.readings.size} recorded readings", style = MaterialTheme.typography.bodyMedium)
+            PhmsTextField(recipient, { recipient = it; emailOpened = false },
+                label = { Text("Recipient email") }, singleLine = true, enabled = !busy,
+                isError = recipient.isNotEmpty() && !validEmail,
+                supportingText = { if (recipient.isNotEmpty() && !validEmail) Text("Enter a valid email address.") },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Email),
+                modifier = Modifier.fillMaxWidth())
+            if (report.readings.isEmpty()) Text("No readings in this period. Choose a different reporting period.")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PhmsOutlinedButton(enabled = !busy && download == null, onClick = { export("Download") }) { Text("Download PDF") }
-                PhmsOutlinedButton(enabled = !busy, onClick = { confirmation = "Share" }) { Text("Share report") }
-                PhmsOutlinedButton(enabled = !busy, onClick = { confirmation = "Print" }) { Text("Print report") }
+                PhmsOutlinedButton(enabled = !busy && download == null && report.readings.isNotEmpty(), onClick = { export("Download") }) { Text("Download PDF") }
+                PhmsOutlinedButton(enabled = !busy && validEmail && report.readings.isNotEmpty(), onClick = { confirmation = "Share" }) { Text("Share report") }
+                PhmsOutlinedButton(enabled = !busy && report.readings.isNotEmpty(), onClick = { confirmation = "Print" }) { Text("Print report") }
             }
             if (report.includeVaccinations) {
                 PhmsSectionHeader("Vaccinations")
@@ -156,11 +203,15 @@ internal fun HealthReportScreen(patientName: String, types: List<VitalTypeOption
             }
         }
     }
-    confirmation?.let { action ->
+    val action = confirmation
+    if (action != null) {
         AlertDialog(onDismissRequest = { confirmation = null },
             title = { Text(if (action == "Share") "Share personal health information?" else "Print personal health information?") },
-            text = { Text("This report contains your name, saved health readings and any vaccination records you selected. Only continue if you trust the receiving app, person or print service.") },
-            confirmButton = { PhmsTextButton(onClick = { confirmation = null; export(action) }) { Text("Continue") } },
+            text = {
+                Text((if (action == "Share") "Open an email to ${recipient.trim()} with this PDF attached?\n\n" else "") +
+                    "This report contains your name, saved health readings and any vaccination records you selected. Continue only if you trust the recipient or print service.")
+            },
+            confirmButton = { PhmsTextButton(enabled = !busy && (action != "Share" || validEmail), onClick = { confirmation = null; export(action) }) { Text("Continue") } },
             dismissButton = { PhmsTextButton(onClick = { confirmation = null }) { Text("Cancel") } })
     }
 }

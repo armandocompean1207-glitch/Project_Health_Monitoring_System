@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
 
-/** Yellow focus border with readable slate labels, preserving caller validation and input behavior. */
+/** Yellow focus border with readable slate labels */
 @Composable
 fun PhmsTextField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, readOnly: Boolean = false,

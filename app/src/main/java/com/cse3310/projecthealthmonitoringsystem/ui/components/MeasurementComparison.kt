@@ -3,7 +3,7 @@ package com.cse3310.projecthealthmonitoringsystem.ui.components
 import java.math.BigDecimal
 import java.math.RoundingMode
 
-/** Display only: stored readings, units and clinical interpretation are unchanged. */
+/** Display only: stored readings, units. */
 fun measurementComparison(current: Double, previous: Double, unit: String, precision: Int = 2): String? {
     if (!current.isFinite() || !previous.isFinite()) return null
     val difference = BigDecimal.valueOf(current).subtract(BigDecimal.valueOf(previous))

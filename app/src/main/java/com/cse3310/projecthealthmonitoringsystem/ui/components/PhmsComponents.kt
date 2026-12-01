@@ -50,7 +50,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/** Outlined Material icons used consistently across the app shell and feature cards. */
+/** Outlined Material icons is used consistently across the app. */
 object PhmsIcons {
     val Home = Icons.Outlined.Home
     val Medication = Icons.Outlined.Medication

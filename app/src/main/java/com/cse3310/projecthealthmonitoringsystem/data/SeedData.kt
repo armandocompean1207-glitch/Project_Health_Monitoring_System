@@ -46,9 +46,7 @@ object SeedData {
         VitalType(name = "Cholesterol", unit = "mg/dL", normalMin = 0.0, normalMax = 200.0),
         VitalType(name = "Body Temperature", unit = "°C", normalMin = 36.1, normalMax = 37.2),
         VitalType(name = "Respiratory Rate", unit = "breaths/min", normalMin = 12.0, normalMax = 20.0),
-        VitalType(name = "Pain Level", unit = "0-10", normalMin = 0.0, normalMax = 3.0),
-        VitalType(name = "Heart Rate", unit = "bpm", normalMin = 60.0, normalMax = 100.0),
-        VitalType(name = "Oxygen Saturation", unit = "%", normalMin = 95.0, normalMax = 100.0)
+        VitalType(name = "Pain Level", unit = "0-10", normalMin = 0.0, normalMax = 3.0)
     )
 
     val conflictRules = listOf(

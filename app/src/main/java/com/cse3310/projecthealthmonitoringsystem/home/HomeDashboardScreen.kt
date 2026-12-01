@@ -1,8 +1,10 @@
+
 package com.cse3310.projecthealthmonitoringsystem.home
 
 import android.content.Context
 import androidx.compose.runtime.*
 import com.cse3310.projecthealthmonitoringsystem.data.entity.DoseStatus
+import com.cse3310.projecthealthmonitoringsystem.data.repository.DietRepository
 import com.cse3310.projecthealthmonitoringsystem.monitoring.CurrentUser
 import com.cse3310.projecthealthmonitoringsystem.monitoring.DoseAlarms
 import com.cse3310.projecthealthmonitoringsystem.monitoring.DoseTimes
@@ -40,8 +42,7 @@ data class HomeDashboardSummary(
     val mealCount: Int = 0,
     val latestWeight: String? = null,
     val weightDate: String? = null,
-    val heartRate: HomeVitalRecord? = null,
-    val oxygen: HomeVitalRecord? = null,
+    val temperature: HomeVitalRecord? = null,
     val weightHistory: List<Float> = emptyList(),
     val upcomingVisits: Int = 0,
     val activeAlerts: Int = 0,
@@ -77,7 +78,6 @@ data class HomeAlert(
     val recorded: String? = null,
 )
 
-/** Home observes the same user-scoped repositories used by the feature screens. */
 @Composable
 fun HomeDashboardRoute(
     onUpdateProfileClick: () -> Unit,
@@ -133,39 +133,46 @@ fun HomeDashboardRoute(
     val doses by app.medicationRepository.observeDoseLog(userId, todayRange.first, todayRange.second)
         .collectAsState(initial = emptyList())
 
-    val plannedDoses = medications.flatMap { med ->
-        com.cse3310.projecthealthmonitoringsystem.medication.scheduledIntakes(med, todayRange.first, todayRange.second)
-            .map { med.medicationId to it }
+    // Count each scheduled dose once, including any doses already recorded.
+    val plannedDoses = mutableSetOf<Pair<Long, Long>>()
+    for (medication in medications) {
+        for (time in com.cse3310.projecthealthmonitoringsystem.medication.scheduledIntakes(medication, todayRange.first, todayRange.second)) {
+            plannedDoses.add(medication.medicationId to time)
+        }
     }
-    val doseCount = (plannedDoses + doses.map { it.dose.medicationId to it.dose.scheduledAt }).toSet().size
+    for (record in doses) {
+        plannedDoses.add(record.dose.medicationId to record.dose.scheduledAt)
+    }
+    val doseCount = plannedDoses.size
     val nextMedication = medications.filter { it.endDate == null || it.endDate >= DoseAlarms.nextReminderTime(it) }
         .minByOrNull { DoseAlarms.nextReminderTime(it) }
-    val medicationProgress = doseCount.takeIf { it > 0 || nextMedication != null }?.let {
+    val medicationProgress = if (doseCount > 0 || nextMedication != null) {
         HomeMedicationProgress(
             takenDoses = doses.count { it.dose.status == DoseStatus.TAKEN },
             totalDoses = doseCount,
-            nextMedicationName = nextMedication?.let { "${it.name} ${it.dosage}" },
+            nextMedicationName = if (nextMedication == null) null else "${nextMedication.name} ${nextMedication.dosage}",
             instructions = nextMedication?.instructions.orEmpty(),
-            nextDoseTime = nextMedication?.let {
-                SimpleDateFormat("EEE, h:mm a", Locale.US)
-                    .format(Date(DoseAlarms.nextReminderTime(it)))
-            },
+            nextDoseTime = if (nextMedication == null) null else
+                SimpleDateFormat("EEE, h:mm a", Locale.US).format(Date(DoseAlarms.nextReminderTime(nextMedication))),
         )
-    }
+    } else null
 
     val activeVitalIds = alerts.filter { it.acknowledgedAt == null }.mapNotNull { it.vitalId }.toSet()
 
     fun latestVital(query: String): HomeVitalRecord? {
         val matches = vitalReadings.filter { it.typeName.contains(query, ignoreCase = true) }.sortedByDescending { it.vital.recordedAt }
         val latest = matches.firstOrNull() ?: return null
+        val displayedValue = com.cse3310.projecthealthmonitoringsystem.settings.MeasurementUnits.displayVital(
+            latest.vital.value, latest.typeName, latest.unit, preferences)
         val value = if (query == "blood pressure" && latest.vital.secondaryValue != null) {
             "${formatReading(latest.vital.value)}/${formatReading(latest.vital.secondaryValue)}"
         } else {
-            formatReading(latest.vital.value)
+            formatReading(displayedValue)
         }
         return HomeVitalRecord(
             displayValue = value,
-            unit = latest.unit,
+            unit = com.cse3310.projecthealthmonitoringsystem.settings.MeasurementUnits.displayUnit(
+                latest.typeName, latest.unit, preferences),
             recordedAt = SimpleDateFormat("MM/dd/yyyy", Locale.US)
                 .format(Date(latest.vital.recordedAt)),
             recentValues = matches.take(7).asReversed().map { it.vital.value.toFloat() },
@@ -185,14 +192,26 @@ fun HomeDashboardRoute(
             )
         }
 
+    val latestWeightText = if (latestWeight == null) null else {
+        val displayedWeight = DietRepository.convert(latestWeight.value, latestWeight.unit, preferences.weightUnit)
+        "${formatReading(displayedWeight)} ${preferences.weightLabel}"
+    }
+    val latestWeightDate = if (latestWeight == null) null else {
+        SimpleDateFormat("MM/dd/yyyy", Locale.US).format(Date(latestWeight.recordedAt))
+    }
+    val weightHistory = weights.filter { it.recordedAt in (now - 7 * DoseTimes.DAY_MILLIS)..now }
+        .sortedBy { it.recordedAt }.map { weight ->
+            val displayedWeight = DietRepository.convert(weight.value, weight.unit, preferences.weightUnit)
+            displayedWeight.toFloat()
+        }
+
     val summary = HomeDashboardSummary(
         medication = medicationProgress,
         bloodPressure = latestVital("blood pressure"),
         glucose = latestVital("glucose"),
         cholesterol = latestVital("cholesterol"),
-        heartRate = latestVital("heart rate"),
-        oxygen = latestVital("oxygen"),
-        upcomingVisits = visits.count { it.visit.visitAt >= now },
+        temperature = latestVital("temperature"),
+        upcomingVisits = visits.count { !it.visit.cancelled && it.visit.visitAt >= now },
         activeAlerts = alerts.size,
         nextAppointment = nextAppointment,
         alert = alerts.firstOrNull()?.let { alert ->
@@ -202,13 +221,9 @@ fun HomeDashboardRoute(
         calories = calories,
         calorieGoal = calorieGoal,
         mealCount = meals.size,
-        latestWeight = latestWeight?.let { "${formatReading(com.cse3310.projecthealthmonitoringsystem.data.repository.DietRepository.convert(it.value, it.unit, preferences.weightUnit))} ${preferences.weightLabel}" },
-        weightDate = latestWeight?.let { SimpleDateFormat("MM/dd/yyyy", Locale.US).format(Date(it.recordedAt)) },
-        weightHistory = latestWeight?.let { latest ->
-            weights.filter { it.recordedAt in (now - 7 * DoseTimes.DAY_MILLIS)..now }.sortedBy { it.recordedAt }.map {
-                com.cse3310.projecthealthmonitoringsystem.data.repository.DietRepository.convert(it.value, it.unit, preferences.weightUnit).toFloat()
-            }
-        }.orEmpty(),
+        latestWeight = latestWeightText,
+        weightDate = latestWeightDate,
+        weightHistory = weightHistory,
     )
 
     HomeDashboardScreen(

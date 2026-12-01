@@ -62,7 +62,7 @@ import com.cse3310.projecthealthmonitoringsystem.data.entity.Weight
         com.cse3310.projecthealthmonitoringsystem.data.entity.Vaccination::class
     ],
     views = [com.cse3310.projecthealthmonitoringsystem.data.entity.EffectiveDoseLog::class],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -148,6 +148,24 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // Room runs this once, inside its upgrade transaction, before exposing the database.
+        val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val retiredTypes = """SELECT vitalTypeId FROM VitalType
+                    WHERE lower(trim(name)) IN (
+                        'heart rate', 'oxygen saturation', 'spo2', 'spo₂',
+                        'pulse', 'pulse rate', 'blood oxygen')"""
+                val retiredReadings = "SELECT vitalId FROM VitalSign WHERE vitalTypeId IN ($retiredTypes)"
+                val retiredAlerts = "SELECT alertId FROM Alert WHERE vitalId IN ($retiredReadings)"
+
+                // Remove children first; SET_NULL would otherwise leave their history behind.
+                db.execSQL("DELETE FROM CommunicationLog WHERE alertId IN ($retiredAlerts)")
+                db.execSQL("DELETE FROM Alert WHERE vitalId IN ($retiredReadings)")
+                db.execSQL("DELETE FROM VitalSign WHERE vitalTypeId IN ($retiredTypes)")
+                db.execSQL("DELETE FROM VitalType WHERE vitalTypeId IN ($retiredTypes)")
+            }
+        }
+
         /**
          * Builds the database. Always use this (including in tests) so the triggers and seed data are installed.
          * Call it once, from PhmsApplication.
@@ -158,7 +176,7 @@ abstract class AppDatabase : RoomDatabase() {
             } else {
                 Room.databaseBuilder(context, AppDatabase::class.java, DATABASE_NAME)
             }
-            return builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).addCallback(Callback(seedDebugUser)).build()
+            return builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).addCallback(Callback(seedDebugUser)).build()
         }
     }
 }

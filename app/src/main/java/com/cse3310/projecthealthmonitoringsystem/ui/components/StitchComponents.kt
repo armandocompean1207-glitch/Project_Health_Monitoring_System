@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
-/** Shared Stitch surfaces and actions; text actions use slate rather than yellow on white. */
+/** Shared Stitch surfaces and actions, text actions use slate  */
 @Composable
 fun PhmsTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
     contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding,

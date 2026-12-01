@@ -74,7 +74,7 @@ object VitalAssessment {
     /**
      * Safety guidance, not diagnosis, and never used to reject a plausible reading.
      * AHA: heart.org/en/health-topics/high-blood-pressure/understanding-blood-pressure-readings/when-to-call-911-for-high-blood-pressure
-     * NIH: medlineplus.gov/hypothermia.html and medlineplus.gov/lab-tests/pulse-oximetry/
+     * NIH: medlineplus.gov/hypothermia.html
      * CDC: cdc.gov/diabetes/treatment/treatment-low-blood-sugar-hypoglycemia.html
      * CDC: cdc.gov/diabetes/about/diabetic-ketoacidosis.html
      * NIH: medlineplus.gov/ency/article/003090.htm
@@ -85,10 +85,6 @@ object VitalAssessment {
         return when {
             key.contains("pressure") && (value > 180 || (second ?: 0.0) > 120) ->
                 "Recheck after 1 minute. If still this high, contact a clinician immediately. With chest pain, trouble breathing, weakness or vision changes, seek emergency medical care immediately."
-            key.contains("oxygen") && value <= 88 ->
-                "Seek immediate medical attention. With trouble breathing or confusion, seek emergency medical care immediately."
-            key.contains("oxygen") && value <= 92 ->
-                "Contact your healthcare provider promptly about this oxygen reading."
             key.contains("temperature") && c < 35 ->
                 "A body temperature below 95 °F can be a medical emergency. Seek immediate medical attention; seek emergency medical care immediately for confusion or reduced responsiveness."
             key.contains("temperature") && c >= 39.4 ->
